@@ -3,7 +3,7 @@
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
 A small overlay for a [markshust/docker-magento](https://github.com/markshust/docker-magento) Docker
-root. One stack serves many Git worktrees, one runner runs the unit tests, four skills and five roles
+root. One stack serves many Git worktrees, one runner runs the unit tests, a lease queues agents for the served stack, seven skills and seven roles
 carry the agent workflow. Docker comes from upstream, `sync` copies the overlay, and the project
 writes its own `AGENTS.md`. There is no installer, no profile file and no generated configuration.
 
@@ -166,6 +166,21 @@ bin/wt prune --dry-run               # merged into wt.into (or --into) and revie
 bin/wt doctor                        # compare the phpfpm mount with .active-src
 ```
 
+Several agents can work on different checkouts at once, but only one is served. They queue for it
+with a lease instead of asking each other or the user:
+
+```bash
+bin/wt claim feat-x --wait           # wait in a FIFO queue, take the lease, switch (exit 4 on timeout)
+bin/wt claim feat-x                  # renew; busy without --wait exits 3
+bin/wt release feat-x                # hand the stack to the next waiter, or switch back when none
+bin/wt lease                         # holder, age, stale or not, the queue
+```
+
+A lease nobody renews for 45 minutes (`WT_LEASE_TTL`) is stale and the next claim takes it over.
+While a lease is held, `bin/wt use` of another checkout is refused unless `--force`. Run the
+waiting claim as a background command and let the harness wake you when it exits; never poll.
+Unit tests (`bin/test/unit --wt`, `bin/wt run`) need no lease.
+
 `bin/wt` is the only way to create and switch checkouts. Never edit `.active-src`, never run
 `git worktree add` for this. One database is shared, so a schema change or a `composer install`
 affects every checkout: tell the user before `setup:upgrade`.
@@ -182,15 +197,16 @@ flowchart TD
   U -->|"no"| P
   U -->|"yes"| B["bin/wt create a type/slug branch"]
   B --> O["plan-orchestrate: ready tasks, one tdd-worker each, ui-worker for a UI task"]
-  O --> G["gates for every surface touched"]
-  G --> DR["diff-reviewer"]
-  DR --> M["commit, merge request, a human deploys"]
+  O --> SH["ship-mr: proof, blast radius, review loop, gates"]
+  SH --> M["commit, push, merge requests, stop: a human merges and deploys"]
 ```
 
 | Skill | When |
 |---|---|
 | `plan-create` | the plan lane: a feature or a heavy-trigger change, planned with the user. Small fixes use the quick lane in `AGENTS.md` |
-| `plan-orchestrate` | an approved plan: tasks in order, gates, review, commit |
+| `plan-orchestrate` | an approved plan: tasks in order, then `ship-mr` |
+| `ship-mr` | a finished change to open merge requests: proof, `blast-radius` on risky surfaces, a bounded review loop with the review model, gates, push when `AGENTS.md` allows, decision log and `handoff.md` |
+| `blast-radius` | what a diff could break beyond itself, with the one safety fact proved by running code |
 | `no-comments` | clean the comments a branch added with `comment-sicko`, fix accepted flags |
 | `project-setup` | once per project, or when adopting an existing Docker root |
 | `project-update` | the kit changed: report the drift, copy on approval, check `AGENTS.md` |
@@ -203,7 +219,7 @@ flowchart TD
 | `ui-worker` | implements one UI task file, a screenshot per `ui:` requirement |
 | `standards-enforcer` | fixes standards without changing behavior, off by default |
 | `comment-sicko` | deletes the comments a branch added, flags code to reshape, off by default |
-| `diff-reviewer` | reviews the diff before a commit, read only |
+| `diff-reviewer` | reviews a diff on request, read only; `ship-mr` uses its review loop instead |
 
 ## UI tests
 
@@ -213,7 +229,7 @@ What a user sees is a `ui:` requirement, proved by a screenshot, never by readin
 ```mermaid
 flowchart TD
   T["UI task: ui: page @ width | what must be visible"] --> S{"checkout served?"}
-  S -->|"no"| P["TASK_FAILED: prerequisite, ask before bin/wt use"]
+  S -->|"no"| P["TASK_FAILED: prerequisite; the orchestrator claims the stack first"]
   S -->|"yes"| B["BEFORE: open the page, note the baseline console errors"]
   B --> C["CHANGE: view files only, extend before override"]
   C --> R["BUILD: the rebuild line of ui-testing.md for the file type"]
@@ -226,8 +242,8 @@ flowchart TD
   N -->|"yes"| B
   N -->|"no"| A["retake every screenshot after the last edit, PHPCS gate"]
   A --> D["TASK_COMPLETE"]
-  D --> O["plan-orchestrate looks at the screenshots"]
-  O --> V["diff-reviewer opens each one, newer than the last edit"]
+  D --> O["one verdict line per screenshot in evidence/ui.md"]
+  O --> V["later steps read the line, open the image only on doubt"]
 ```
 
 - The rebuild table, the page, the login, the widths and the pass rule live in the project's
@@ -322,7 +338,7 @@ project is in sync, when the kit path is wrong and on a usage error.
 | `docker/bin/phpcs` | Upstream file plus `--wt <name>` |
 | `docker/bin/watch` | Frontend watcher that follows `.active-src` |
 | `docker/conf/php/opcache.ini` | OPcache settings for development |
-| `agents/skills/` | Five skills: `plan-create`, `plan-orchestrate`, `no-comments`, `project-update`, `project-setup` |
+| `agents/skills/` | Seven skills: `plan-create`, `plan-orchestrate`, `ship-mr`, `blast-radius`, `no-comments`, `project-update`, `project-setup` |
 | `agents/agents/` | Seven roles: `code-researcher`, `devils-advocate`, `tdd-worker`, `ui-worker`, `standards-enforcer`, `comment-sicko`, `diff-reviewer` |
 | `agents/hooks/` | Three hooks: `ui-conventions.sh`, `guard-paths.sh`, `kit-drift.sh` |
 

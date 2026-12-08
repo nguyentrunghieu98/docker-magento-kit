@@ -52,7 +52,8 @@ The number of files alone never decides the lane. The plan format is in
    an explicit yes:
    - set `Status: approved` in `spec.md`;
    - create the branch with the worktree command in `AGENTS.md` and write it on the `Branch:` line;
-   - tell the user the next step is `plan-orchestrate`.
+   - start `plan-orchestrate` right away in this session: from here the run goes to open merge
+    requests without asking, through `ship-mr`.
 
 ## Rules
 

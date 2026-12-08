@@ -3,7 +3,7 @@
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
 Một lớp phủ nhỏ cho Docker root dựng bằng [markshust/docker-magento](https://github.com/markshust/docker-magento).
-Một stack phục vụ nhiều Git worktree, một runner unit test, bốn skill và năm role cho agent.
+Một stack phục vụ nhiều Git worktree, một runner unit test, một lease xếp hàng agent dùng stack, bảy skill và bảy role cho agent.
 Docker lấy từ upstream, `sync` chép lớp phủ, dự án tự viết `AGENTS.md`.
 Không có installer, không có file profile, không có cấu hình sinh tự động.
 
@@ -164,6 +164,21 @@ bin/wt prune --dry-run               # worktree đã merge vào wt.into (hoặc 
 bin/wt doctor                        # so mount của phpfpm với .active-src
 ```
 
+Nhiều agent có thể làm trên nhiều checkout cùng lúc, nhưng chỉ một checkout được phục vụ. Agent xếp
+hàng bằng lease thay vì hỏi nhau hay hỏi người dùng:
+
+```bash
+bin/wt claim feat-x --wait           # chờ theo hàng FIFO, nhận lease, chuyển stack (hết giờ: exit 4)
+bin/wt claim feat-x                  # gia hạn; đang bận mà không --wait thì exit 3
+bin/wt release feat-x                # trao stack cho người chờ kế tiếp, không có thì trả về checkout cũ
+bin/wt lease                         # người giữ, tuổi lease, đã hết hạn chưa, hàng chờ
+```
+
+Lease không được gia hạn trong 45 phút (`WT_LEASE_TTL`) là hết hạn, lần claim sau sẽ lấy lại.
+Khi lease đang được giữ, `bin/wt use` sang checkout khác bị từ chối nếu không có `--force`. Chạy lệnh
+claim chờ dưới dạng lệnh nền để harness đánh thức khi xong; không polling. Unit test
+(`bin/test/unit --wt`, `bin/wt run`) không cần lease.
+
 `bin/wt` là cách duy nhất tạo và chuyển checkout. Không sửa tay `.active-src`, không dùng
 `git worktree add` cho việc này. Database dùng chung, nên một thay đổi schema hay một lần
 `composer install` ảnh hưởng mọi checkout: báo người dùng trước khi chạy `setup:upgrade`.
@@ -180,15 +195,16 @@ flowchart TD
   U -->|"chưa"| P
   U -->|"rồi"| B["bin/wt create nhánh type/slug"]
   B --> O["plan-orchestrate: task sẵn sàng, mỗi task một tdd-worker, task UI dùng ui-worker"]
-  O --> G["gate cho mọi bề mặt bị đụng"]
-  G --> DR["diff-reviewer"]
-  DR --> M["commit, merge request, người triển khai"]
+  O --> DR["ship-mr: proof, blast radius, vòng review, gate"]
+  DR --> M["commit, push, merge request, dừng: người merge và triển khai"]
 ```
 
 | Skill | Khi nào |
 |---|---|
 | `plan-create` | làn plan: tính năng hoặc thay đổi dính nhóm nặng, lập kế hoạch cùng người dùng. Sửa nhỏ đi làn nhanh trong `AGENTS.md` |
-| `plan-orchestrate` | kế hoạch đã duyệt: task theo thứ tự, gate, review, commit |
+| `plan-orchestrate` | kế hoạch đã duyệt: task theo thứ tự, rồi `ship-mr` |
+| `ship-mr` | đưa thay đổi đã xong tới MR: proof, `blast-radius` cho vùng rủi ro, vòng review có giới hạn bằng model review, gate, push khi `AGENTS.md` cho phép, nhật ký quyết định và `handoff.md` |
+| `blast-radius` | tìm chỗ diff có thể làm vỡ ngoài phạm vi của nó, chứng minh điều kiện an toàn bằng code chạy thật |
 | `no-comments` | dọn comment nhánh thêm vào bằng `comment-sicko`, sửa các flag được chấp nhận |
 | `project-setup` | một lần cho mỗi dự án, hoặc khi nhận một Docker root có sẵn |
 | `project-update` | kit đã đổi: báo phần lệch, chép khi được duyệt, kiểm `AGENTS.md` |
@@ -201,7 +217,7 @@ flowchart TD
 | `ui-worker` | làm một task UI, mỗi requirement `ui:` một ảnh chụp |
 | `standards-enforcer` | sửa chuẩn code mà không đổi hành vi, mặc định tắt |
 | `comment-sicko` | xóa comment nhánh thêm vào, đánh dấu code cần đổi hình, mặc định tắt |
-| `diff-reviewer` | review diff trước khi commit, chỉ đọc |
+| `diff-reviewer` | review diff khi được yêu cầu, chỉ đọc; `ship-mr` dùng vòng review riêng |
 
 ## Test UI
 
@@ -211,7 +227,7 @@ Thứ người dùng nhìn thấy là requirement `ui:`, chứng minh bằng ả
 ```mermaid
 flowchart TD
   T["Task UI: ui: trang @ độ rộng | điều phải thấy"] --> S{"checkout đang phục vụ?"}
-  S -->|"chưa"| P["TASK_FAILED: prerequisite, hỏi trước khi bin/wt use"]
+  S -->|"chưa"| P["TASK_FAILED: prerequisite; orchestrator claim stack trước"]
   S -->|"rồi"| B["BEFORE: mở trang, ghi mốc lỗi console sẵn có"]
   B --> C["CHANGE: chỉ file view, mở rộng trước ghi đè sau"]
   C --> R["BUILD: dòng build lại của ui-testing.md theo loại file"]
@@ -224,8 +240,8 @@ flowchart TD
   N -->|"còn"| B
   N -->|"hết"| A["chụp lại mọi ảnh sau lần sửa cuối, gate PHPCS"]
   A --> D["TASK_COMPLETE"]
-  D --> O["plan-orchestrate xem các ảnh"]
-  O --> V["diff-reviewer mở từng ảnh, mới hơn lần sửa cuối"]
+  D --> O["mỗi ảnh một dòng kết luận trong evidence/ui.md"]
+  O --> V["bước sau đọc dòng đó, chỉ mở ảnh khi nghi ngờ"]
 ```
 
 - Bảng build lại, trang, đăng nhập, độ rộng và tiêu chí đạt nằm trong
@@ -319,7 +335,7 @@ cách dùng.
 | `docker/bin/phpcs` | File của upstream, thêm `--wt <name>` |
 | `docker/bin/watch` | Watcher frontend đi theo `.active-src` |
 | `docker/conf/php/opcache.ini` | Cấu hình OPcache cho môi trường dev |
-| `agents/skills/` | Năm skill: `plan-create`, `plan-orchestrate`, `no-comments`, `project-update`, `project-setup` |
+| `agents/skills/` | Bảy skill: `plan-create`, `plan-orchestrate`, `ship-mr`, `blast-radius`, `no-comments`, `project-update`, `project-setup` |
 | `agents/agents/` | Bảy role: `code-researcher`, `devils-advocate`, `tdd-worker`, `ui-worker`, `standards-enforcer`, `comment-sicko`, `diff-reviewer` |
 | `agents/hooks/` | Ba hook: `ui-conventions.sh`, `guard-paths.sh`, `kit-drift.sh` |
 
