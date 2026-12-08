@@ -70,8 +70,8 @@ lease_of() { sed -n "s/^$1=//p" "$ROOT/.serve-lease" 2> /dev/null | head -n1; }
 
 # Wait up to ~15 s for a path to exist.
 wait_for_file_containing() {
-  local file="$1" needle="$2" i
-  for i in $(seq 1 30); do
+  local file="$1" needle="$2"
+  for _ in $(seq 1 30); do
     grep -qF "$needle" "$file" 2> /dev/null && return 0
     sleep 0.5
   done
@@ -98,7 +98,7 @@ test_claim_same_holder_renews_without_switching() {
   assert_not_contains 'Stopping PHP' 'a renew does not restart anything'
   local r
   r="$(lease_of renewed)"
-  [[ "$r" -gt 1000 ]] && pass_ 'a renew refreshes renewed' || fail_ 'a renew refreshes renewed' "renewed=$r"
+  if [[ "$r" -gt 1000 ]]; then pass_ 'a renew refreshes renewed'; else fail_ 'a renew refreshes renewed' "renewed=$r"; fi
   assert_equals main "$(lease_of prev)" 'a renew keeps prev'
 }
 
@@ -133,8 +133,7 @@ test_wait_acquires_after_release() {
   wt claim feature-one
   ( cd "$ROOT" && bin/wt claim feature-two --wait > "$SANDBOX/w2.out" 2>&1; echo $? > "$SANDBOX/w2.rc" ) &
   local bg=$!
-  wait_for_file_containing "$SANDBOX/w2.out" 'WAIT: queued behind feature-one, position 1' \
-    && pass_ 'the waiter reports its position' || fail_ 'the waiter reports its position' "$(cat "$SANDBOX/w2.out" 2> /dev/null)"
+  if wait_for_file_containing "$SANDBOX/w2.out" 'WAIT: queued behind feature-one, position 1'; then pass_ 'the waiter reports its position'; else fail_ 'the waiter reports its position' "$(cat "$SANDBOX/w2.out" 2> /dev/null)"; fi
   wt release feature-one
   assert_status 0 'release exits 0'
   assert_contains 'waiter' 'release says a waiter is next'
@@ -156,8 +155,7 @@ test_fifo_second_waiter_does_not_jump() {
   wait_for_file_containing "$SANDBOX/w2.out" 'position 1' || true
   ( cd "$ROOT" && bin/wt claim feature-three --wait > "$SANDBOX/w3.out" 2>&1 ) &
   local p3=$!
-  wait_for_file_containing "$SANDBOX/w3.out" 'position 2' \
-    && pass_ 'the second waiter is queued at position 2' || fail_ 'the second waiter is queued at position 2' "$(cat "$SANDBOX/w3.out" 2> /dev/null)"
+  if wait_for_file_containing "$SANDBOX/w3.out" 'position 2'; then pass_ 'the second waiter is queued at position 2'; else fail_ 'the second waiter is queued at position 2' "$(cat "$SANDBOX/w3.out" 2> /dev/null)"; fi
   wt release feature-one
   wait_for_file_containing "$SANDBOX/w2.out" 'OK: lease feature-two' || true
   assert_equals feature-two "$(lease_of holder)" 'the first waiter takes the lease'
@@ -180,7 +178,7 @@ test_dead_waiter_is_dropped() {
   assert_status 0 'release exits 0'
   assert_not_contains 'waiter' 'a dead waiter does not count'
   assert_equals main "$(active)" 'the dead waiter does not block the restore'
-  [[ ! -s "$ROOT/.serve-queue" ]] && pass_ 'the dead entry is gone from the queue' || fail_ 'the dead entry is gone from the queue' "$(cat "$ROOT/.serve-queue")"
+  if [[ ! -s "$ROOT/.serve-queue" ]]; then pass_ 'the dead entry is gone from the queue'; else fail_ 'the dead entry is gone from the queue' "$(cat "$ROOT/.serve-queue")"; fi
 }
 
 test_wait_timeout() {
@@ -189,7 +187,7 @@ test_wait_timeout() {
   wt claim feature-two --wait --timeout 2
   assert_status 4 'a timed-out wait exits 4'
   assert_contains 'TIMEOUT' 'the timeout is reported'
-  [[ ! -s "$ROOT/.serve-queue" ]] && pass_ 'a timed-out waiter leaves no queue entry' || fail_ 'a timed-out waiter leaves no queue entry' "$(cat "$ROOT/.serve-queue")"
+  if [[ ! -s "$ROOT/.serve-queue" ]]; then pass_ 'a timed-out waiter leaves no queue entry'; else fail_ 'a timed-out waiter leaves no queue entry' "$(cat "$ROOT/.serve-queue")"; fi
   assert_equals feature-one "$(lease_of holder)" 'the holder is untouched'
 }
 
