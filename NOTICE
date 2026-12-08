@@ -5,3 +5,7 @@ docker/bin/docker-compose and docker/bin/phpcs are modified copies of files from
 markshust/docker-magento (https://github.com/markshust/docker-magento).
 Upstream is released under the MIT license, Copyright (c) 2016 Mage Inferno.
 The license text is in the LICENSE file.
+
+agents/skills/blast-radius/SKILL.md is a modified copy of the blast-radius skill from pstack
+(https://github.com/cursor/plugins/tree/main/pstack), released under the MIT license,
+Copyright (c) 2026 Lauren Tan.

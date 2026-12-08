@@ -14,6 +14,7 @@ A section that does not apply says `N/A` with a one-line reason; never delete it
 | Verification evidence | Table Gate, Command, Result: the gates of `testing.md` run after the last edit |
 | Deploy notes | `setup:upgrade`, `setup:di:compile`, static content, queue/consumer restart, cache flush: yes or no each. Every `yes` gets a `Command:` line |
 | Rollback | How to undo. Default: revert the MR and deploy the previous SHA |
+| Decisions | The main rows of `decisions.tsv`: each decision and its reason, one line each. Never say who made it |
 
 ## Required by condition
 

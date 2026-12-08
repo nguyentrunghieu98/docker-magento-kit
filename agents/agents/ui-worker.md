@@ -34,12 +34,14 @@ print `TASK_FAILED: prerequisite <checkout> is not served`. Never switch it your
    - the browser console has no error beyond the baseline and no asset of this change failed to
      load.
 5. Tick the requirement with the screenshot path and the new console errors, for example
-   `evidence/03-1-390.png, console: 0 new errors`.
+   `evidence/03-1-390.png, console: 0 new errors`. Append the same verdict as one line to
+   `evidence/ui.md`: `<png> | <requirement> | PASS or FAIL | <what you saw, one sentence>`.
+   You are the only one who opens the image: later steps read this line instead.
 
 ## When every requirement is ticked
 
 - An edit made for a later requirement can break an earlier one: take every screenshot of the task
-  again after the last edit and check each one.
+  again after the last edit, check each one and rewrite its line in `evidence/ui.md`.
 - Run the coding standard gate on the files you changed. Paste the result line under
   `## Implementation notes`, with one line per rebuild command you ran.
 - Print `TASK_COMPLETE` as the last line.

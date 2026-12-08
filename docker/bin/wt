@@ -68,7 +68,8 @@ Usage: bin/wt <command> [arguments]
   create --review-mr <id>       Create a detached worktree review-mr<id> from the remote MR
          [--ref <branch>]       (or from <remote>/<branch> when --ref is given)
   list                          List worktrees, branches and the active worktree
-  use <name|path|branch>        Make the single stack serve that worktree
+  use <name|path|branch> [--force]  Make the single stack serve that worktree (refused while another
+                                holder has the lease, --force overrides)
   status                        Show the active worktree and the container state
   path <name|path|branch>       Print the absolute path of the worktree
   prepare <name|path|branch>    Copy the core files .gitignore misses into the worktree and link
@@ -83,6 +84,11 @@ Usage: bin/wt <command> [arguments]
   prune [--dry-run]             Delete clean worktrees merged into <remote>/<branch>
         [--into <remote>/<branch>]   (default: git -C src config wt.into) and review
                                 worktrees, keep the branch. --dry-run only lists
+  claim <name> [--wait] [--timeout <sec>] [--ttl <sec>]
+                                Take the serve lease and switch the stack to <name>. Busy: exit 3.
+                                --wait queues FIFO (timeout default 7200 s, exit 4). Call again to renew
+  release <name> [--force]      Free the lease, switch back to the previous checkout unless a waiter is queued
+  lease                         Show the lease holder, its age, staleness and the wait queue
   doctor                        Compare the phpfpm mount with .active-src
   mounts                        Show the Docker mounts the stack will use
 
@@ -453,10 +459,17 @@ prepare_cmd() {
 }
 
 use_cmd() {
-  [[ $# -eq 1 ]] || die 'Usage: bin/wt use <name|path|branch>'
+  local force=0 arg='' a
+  for a in "$@"; do
+    case "$a" in
+      --force) force=1 ;;
+      *) [[ -z "$arg" ]] || die 'Usage: bin/wt use [--force] <name|path|branch>'; arg="$a" ;;
+    esac
+  done
+  [[ -n "$arg" ]] || die 'Usage: bin/wt use [--force] <name|path|branch>'
   require_main_for_read
-  local target old_target
-  target="$(resolve_target "$1")"
+  local target old_target holder
+  target="$(resolve_target "$arg")"
   require_standard_location "$target"
   verify_checkout "$target"
   ensure_active
@@ -467,6 +480,16 @@ use_cmd() {
   if [[ "$target" == "$old_target" ]]; then
     info "Already active: $(active_name)"
     return 0
+  fi
+
+  holder="$(live_lease_holder)"
+  if [[ -n "$holder" && "$holder" != "$(alias_for "$target")" ]]; then
+    if [[ "$force" -eq 1 ]]; then
+      warn "stack leased by $holder, switching anyway; the lease stays (its holder sees it in bin/wt status)"
+    else
+      printf 'ERROR: stack leased by %s (bin/wt lease); use --force to override\n' "$holder" >&2
+      exit 3
+    fi
   fi
 
   detect_running_php
@@ -530,6 +553,7 @@ status_cmd() {
   info "Active worktree: $(active_name)"
   info "Path: $(active_path)"
   info "Branch: $(branch_of "$(active_path)")"
+  lease_status_line
   info 'Changed files in the active checkout:'
   git -C "$(active_path)" status --short
   if docker_online; then
@@ -793,6 +817,266 @@ doctor_cmd() {
   ok 'No issues found'
 }
 
+# --------------------------------------------------------------------------
+# Serve lease: one agent at a time owns the stack. State lives in the Docker root:
+#   .serve-lease  key=value lines: holder, since, renewed, prev (empty holder = hand-over to a waiter)
+#   .serve-queue  FIFO wait queue, one "<name> <pid>" line per waiter
+#   .serve-lock   flock guard around every read-modify-write
+# --------------------------------------------------------------------------
+SERVE_LEASE="$PROJECT_ROOT/.serve-lease"
+SERVE_QUEUE="$PROJECT_ROOT/.serve-queue"
+SERVE_LOCK="$PROJECT_ROOT/.serve-lock"
+LEASE_TTL_DEFAULT="${WT_LEASE_TTL:-2700}"
+CLAIM_QUEUED=0
+CLAIM_ROLLBACK=0
+CLAIM_NAME=''
+
+lock_serve() {
+  need_command flock
+  exec 9>"$SERVE_LOCK" || die "Cannot open $SERVE_LOCK"
+  flock -w 10 9 || die 'Cannot lock the serve lease (.serve-lock is busy)'
+}
+
+unlock_serve() { exec 9>&-; }
+
+lease_field() {
+  [[ -f "$SERVE_LEASE" ]] || return 0
+  sed -n "s/^$1=//p" "$SERVE_LEASE" | head -n1 || true
+}
+
+write_lease() {
+  local holder="$1" since="$2" renewed="$3" prev="$4" tmp="$SERVE_LEASE.tmp.$$"
+  printf 'holder=%s\nsince=%s\nrenewed=%s\nprev=%s\n' "$holder" "$since" "$renewed" "$prev" > "$tmp"
+  mv -f "$tmp" "$SERVE_LEASE"
+}
+
+iso_time() { date -d "@$1" '+%Y-%m-%dT%H:%M:%S%z'; }
+
+# Holder of a lease that is not stale, else nothing. Lock-free read, writes are atomic.
+live_lease_holder() {
+  local h renewed
+  h="$(lease_field holder)"
+  [[ -n "$h" ]] || return 0
+  renewed="$(lease_field renewed)"
+  if (( $(date +%s) - ${renewed:-0} > LEASE_TTL_DEFAULT )); then return 0; fi
+  printf '%s\n' "$h"
+}
+
+# Drop queue entries whose process is gone. Call with the lock held.
+queue_prune() {
+  [[ -f "$SERVE_QUEUE" ]] || return 0
+  local tmp="$SERVE_QUEUE.tmp.$$" n p
+  : > "$tmp"
+  while read -r n p; do
+    if [[ -n "${p:-}" ]] && kill -0 "$p" 2>/dev/null; then printf '%s %s\n' "$n" "$p" >> "$tmp"; fi
+  done < "$SERVE_QUEUE"
+  if [[ -s "$tmp" ]]; then mv -f "$tmp" "$SERVE_QUEUE"; else rm -f "$tmp" "$SERVE_QUEUE"; fi
+}
+
+queue_remove_self() {
+  [[ -f "$SERVE_QUEUE" ]] || return 0
+  local tmp="$SERVE_QUEUE.tmp.$$"
+  grep -Fvx "$CLAIM_NAME $$" "$SERVE_QUEUE" > "$tmp" || true
+  if [[ -s "$tmp" ]]; then mv -f "$tmp" "$SERVE_QUEUE"; else rm -f "$tmp" "$SERVE_QUEUE"; fi
+}
+
+claim_cleanup() {
+  exec 9>&- 2>/dev/null || true
+  if [[ "$CLAIM_QUEUED" -eq 1 || "$CLAIM_ROLLBACK" -eq 1 ]]; then
+    (
+      exec 9>"$SERVE_LOCK" && flock -w 10 9 || exit 0
+      [[ "$CLAIM_QUEUED" -eq 1 ]] && queue_remove_self
+      [[ "$CLAIM_ROLLBACK" -eq 1 ]] && rm -f "$SERVE_LEASE"
+      exit 0
+    )
+  fi
+}
+
+# One acquire attempt. Returns 0 when the lease is ours (ACQ_STALE_FROM set on a takeover,
+# ACQ_FRESH=1 when it was free), 1 when busy (ACQ_BLOCKER, ACQ_SINCE, ACQ_POS set).
+try_acquire() {
+  local me="$1" waiting="$2" ttl="$3" now h since renewed prev first
+  lock_serve
+  queue_prune
+  now="$(date +%s)"
+  if [[ "$waiting" -eq 1 ]] && ! grep -Fqx "$me $$" "$SERVE_QUEUE" 2>/dev/null; then
+    printf '%s %s\n' "$me" "$$" >> "$SERVE_QUEUE"
+    CLAIM_QUEUED=1
+  fi
+  h="$(lease_field holder)"; since="$(lease_field since)"
+  renewed="$(lease_field renewed)"; prev="$(lease_field prev)"
+  ACQ_BLOCKER=''; ACQ_STALE_FROM=''; ACQ_FRESH=0; ACQ_SINCE="$since"; ACQ_POS=0
+
+  if [[ -n "$h" && "$h" != "$me" ]]; then
+    if (( now - ${renewed:-0} > ttl )); then ACQ_STALE_FROM="$h"; else ACQ_BLOCKER="$h"; fi
+  fi
+  if [[ -z "$ACQ_BLOCKER" && "$h" != "$me" && -f "$SERVE_QUEUE" ]]; then
+    first="$(head -n1 "$SERVE_QUEUE")"
+    if [[ -n "$first" && "$first" != "$me $$" ]]; then
+      ACQ_BLOCKER="${first%% *}"; ACQ_STALE_FROM=''; ACQ_SINCE=''
+    fi
+  fi
+  if [[ -n "$ACQ_BLOCKER" ]]; then
+    if [[ -f "$SERVE_QUEUE" ]]; then
+      ACQ_POS="$(grep -Fnx "$me $$" "$SERVE_QUEUE" | head -n1 | cut -d: -f1 || true)"
+    fi
+    unlock_serve
+    return 1
+  fi
+
+  if [[ -z "$h" ]]; then
+    ACQ_FRESH=1
+    since="$now"
+    if [[ -z "$prev" || $(( now - ${renewed:-0} )) -gt "$ttl" ]]; then prev="$(active_name)"; fi
+  elif [[ "$h" != "$me" ]]; then
+    since="$now"
+  fi
+  [[ "$waiting" -eq 1 ]] && queue_remove_self
+  CLAIM_QUEUED=0
+  write_lease "$me" "$since" "$now" "$prev"
+  unlock_serve
+  return 0
+}
+
+claim_cmd() {
+  local name='' wait=0 timeout=7200 ttl="$LEASE_TTL_DEFAULT" usage_msg
+  usage_msg='Usage: bin/wt claim <name> [--wait] [--timeout <sec>] [--ttl <sec>]'
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --wait) wait=1; shift ;;
+      --timeout) [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || die "$usage_msg"; timeout="$2"; shift 2 ;;
+      --ttl) [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || die "$usage_msg"; ttl="$2"; shift 2 ;;
+      -*) die "$usage_msg" ;;
+      *) [[ -z "$name" ]] || die "$usage_msg"; name="$1"; shift ;;
+    esac
+  done
+  [[ -n "$name" ]] || die "$usage_msg"
+  need_command flock
+  require_main_for_read
+  local target holder deadline poll="${WT_LEASE_POLL:-10}" announced=0 rc
+  target="$(resolve_target "$name")"
+  require_standard_location "$target"
+  verify_checkout "$target"
+  holder="$(alias_for "$target")"
+  CLAIM_NAME="$holder"
+  trap claim_cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  deadline=$(( $(date +%s) + timeout ))
+
+  while true; do
+    rc=0
+    try_acquire "$holder" "$wait" "$ttl" || rc=$?
+    [[ "$rc" -eq 0 ]] && break
+    if [[ "$wait" -eq 0 ]]; then
+      if [[ -n "$ACQ_SINCE" ]]; then
+        printf 'BUSY: %s since %s\n' "$ACQ_BLOCKER" "$(iso_time "$ACQ_SINCE")"
+      else
+        printf 'BUSY: %s is queued for the stack\n' "$ACQ_BLOCKER"
+      fi
+      exit 3
+    fi
+    if [[ "$announced" -eq 0 ]]; then
+      printf 'WAIT: queued behind %s, position %s\n' "$ACQ_BLOCKER" "${ACQ_POS:-?}"
+      announced=1
+    fi
+    if (( $(date +%s) >= deadline )); then
+      printf 'TIMEOUT: waited %s s for the stack\n' "$timeout"
+      exit 4
+    fi
+    sleep "$poll"
+  done
+
+  [[ -z "$ACQ_STALE_FROM" ]] || warn "took stale lease from $ACQ_STALE_FROM"
+  if [[ "$target" != "$(active_path)" ]]; then
+    [[ "$ACQ_FRESH" -eq 1 ]] && CLAIM_ROLLBACK=1
+    use_cmd "$target"
+    CLAIM_ROLLBACK=0
+  fi
+  ok "lease $holder"
+}
+
+release_cmd() {
+  local name='' force=0 a
+  for a in "$@"; do
+    case "$a" in
+      --force) force=1 ;;
+      -*) die 'Usage: bin/wt release <name> [--force]' ;;
+      *) [[ -z "$name" ]] || die 'Usage: bin/wt release <name> [--force]'; name="$a" ;;
+    esac
+  done
+  [[ -n "$name" ]] || die 'Usage: bin/wt release <name> [--force]'
+  need_command flock
+  require_main_for_read
+  local target me h prev now waiters=0 restore=''
+  target="$(resolve_target "$name")"
+  me="$(alias_for "$target")"
+  lock_serve
+  queue_prune
+  if [[ ! -f "$SERVE_LEASE" ]]; then
+    unlock_serve
+    info 'No lease held, nothing to release'
+    return 0
+  fi
+  h="$(lease_field holder)"; prev="$(lease_field prev)"
+  if [[ "$h" != "$me" && "$force" -eq 0 ]]; then
+    unlock_serve
+    die "Lease held by ${h:-nobody}, not $me (use --force to override)"
+  fi
+  [[ "$h" == "$me" ]] || warn "forcing the release of the lease held by ${h:-nobody}"
+  [[ -s "$SERVE_QUEUE" ]] && waiters="$(wc -l < "$SERVE_QUEUE")"
+  now="$(date +%s)"
+  if [[ "$waiters" -gt 0 ]]; then
+    write_lease '' "$now" "$now" "$prev"
+  else
+    rm -f "$SERVE_LEASE"
+    if [[ -n "$prev" && "$prev" != "$(active_name)" ]] && ( resolve_target "$prev" ) >/dev/null 2>&1; then
+      restore="$prev"
+    fi
+  fi
+  unlock_serve
+  if [[ "$waiters" -gt 0 ]]; then
+    ok "lease released ($me), left for $waiters waiter(s), stack not switched"
+  elif [[ -n "$restore" ]]; then
+    use_cmd "$restore"
+    ok "lease released ($me), stack restored to $restore"
+  else
+    ok "lease released ($me)"
+  fi
+}
+
+lease_cmd() {
+  require_main_for_read
+  local h since renewed now ttl="$LEASE_TTL_DEFAULT" n p i=0 stale=no
+  now="$(date +%s)"
+  h="$(lease_field holder)"
+  if [[ -z "$h" ]]; then
+    info 'none'
+  else
+    since="$(lease_field since)"; renewed="$(lease_field renewed)"
+    (( now - ${renewed:-0} > ttl )) && stale=yes
+    info "holder: $h"
+    info "since: $(iso_time "${since:-0}")"
+    info "renewed: $(( now - ${renewed:-0} ))s ago"
+    info "stale: $stale (ttl ${ttl}s)"
+  fi
+  if [[ -s "$SERVE_QUEUE" ]]; then
+    info 'queue:'
+    while read -r n p; do
+      i=$((i + 1))
+      info "  $i) $n (pid $p)"
+    done < "$SERVE_QUEUE"
+  fi
+}
+
+lease_status_line() {
+  local h renewed
+  h="$(lease_field holder)"
+  if [[ -z "$h" ]]; then info 'lease: none'; return 0; fi
+  renewed="$(lease_field renewed)"
+  info "lease: $h (renewed $(( $(date +%s) - ${renewed:-0} ))s ago)"
+}
+
 main() {
   local action="${1:-help}"
   [[ $# -gt 0 ]] && shift
@@ -809,6 +1093,9 @@ main() {
     remove | rm) remove_cmd "$@" ;;
     adopt) adopt_cmd "$@" ;;
     prune) prune_cmd "$@" ;;
+    claim) claim_cmd "$@" ;;
+    release) release_cmd "$@" ;;
+    lease) [[ $# -eq 0 ]] || die 'Usage: bin/wt lease'; lease_cmd ;;
     doctor) [[ $# -eq 0 ]] || die 'Usage: bin/wt doctor'; doctor_cmd ;;
     help | -h | --help) usage ;;
     *) usage >&2; die "Unknown command: $action" ;;

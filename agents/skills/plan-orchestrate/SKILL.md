@@ -1,6 +1,6 @@
 ---
 name: plan-orchestrate
-description: Execute an approved plan from .scratch/<feature>/ - run its tasks in dependency order with tdd-worker and ui-worker agents, run the gates, review the diff and commit. Use when the user says to run, execute or implement a plan.
+description: Execute an approved plan from .scratch/<feature>/ - run its tasks in dependency order with tdd-worker and ui-worker agents, then hand the branch to ship-mr up to open merge requests. Use when the user says to run, execute or implement a plan.
 ---
 
 # plan-orchestrate
@@ -8,6 +8,19 @@ description: Execute an approved plan from .scratch/<feature>/ - run its tasks i
 Runs a plan that `plan-create` produced and the user approved. The task format is in
 `../plan-create/references/task-format.md`. Commands and gates come from the project references
 `AGENTS.md` names. Git rules come from `AGENTS.md`.
+
+## 0. Session and context
+
+- One session runs one plan to its merge requests. Start a fresh session for the next plan.
+- Keep `.scratch/<feature>/handoff.md` current: the step you are on, the tasks done and in
+  progress, the next action, open questions. Rewrite it at the end of every step and before you
+  stop. A new session or a session after compaction reads `handoff.md`, `spec.md` and the open
+  task files, nothing else, before it acts.
+- You coordinate, you do not investigate. A question about the code goes to `code-researcher`;
+  read its conclusion, not the files. Read only task files, worker reports and gate output.
+- Wait for a background worker with its completion notice or the harness wait tool. Never poll
+  with `sleep`, `until` loops or repeated status calls. Look up the harness model list once per
+  session.
 
 ## 1. Check
 
@@ -20,7 +33,8 @@ Runs a plan that `plan-create` produced and the user approved. The task format i
 ## 2. Task loop
 
 A task is **ready** when its `Status` is `ready-for-agent`, every `Blocked by` task is `done`,
-it is not `Serial: yes` unless the user approved it, and its `Files` do not overlap a task in progress.
+and its `Files` do not overlap a task in progress. The approved plan is the approval for every task in it,
+`Serial: yes` included.
 
 Repeat until no task is ready and none is in progress:
 
@@ -30,18 +44,21 @@ Repeat until no task is ready and none is in progress:
   otherwise read `.agents/agents/<role>.md`, drop the frontmatter, and pass the body plus the task
   details to the subagent tool.
 - A task with `ui:` requirements goes to `ui-worker` instead, and runs alone: wait until no task
-  is in progress. Its checkout must be served first. When another checkout is served, ask the user
-  once before switching, then switch with the command `AGENTS.md` names.
+  is in progress. Take the served stack first: `bin/wt claim <name> --wait` as a background
+  command, wait for its exit with the harness wait tool, then start the worker. Release with
+  `bin/wt release <name>` when the task ends, done or failed. Never ask before switching.
 - Give each worker everything it needs, it does not see this conversation: the Docker root, the
   checkout name and path, the task file path, the test-runner output, and the full text of the
   project references the task needs. A `ui-worker` also gets the plan's `evidence/` path, the UI
   testing reference and the UI rules file.
 - On `TASK_COMPLETE`: check the task file has every requirement ticked with a real result line,
-  then set `Status: done`. For a `ui:` requirement the result is a screenshot: check the file
-  exists and look at it yourself against the requirement.
-- On `TASK_FAILED: <reason>`: add the reason under `## Comments`, increment `Retry`. Below 3, set
-  it back to `ready-for-agent`. At 3, set `blocked` and keep going with other tasks. You may
-  suggest `diagnosing-bugs` to the user for a blocked task.
+  then set `Status: done`. For a `ui:` requirement check the screenshot exists and its line in
+  `evidence/ui.md` says PASS. Open the image only when the line is missing, FAIL or does not match
+  the requirement.
+- On `TASK_FAILED: <reason>`: add the reason under `## Comments`, increment `Retry`, log a row in
+  `decisions.tsv`, set it back to `ready-for-agent` and start a fresh worker with the original
+  brief, the earlier reports and what to change. There is no retry cap. When two retries fail the
+  same check on one premise, test that premise directly (send `code-researcher`) before the next.
 - `TASK_FAILED: prerequisite <message>` is not a failed attempt: a test run that exits 2 (for
   example a lockfile mismatch), a checkout that is not served, a page that needs a login nobody
   gave. Stop that task and report it to the user, do not count a retry.
@@ -53,29 +70,9 @@ reason, and stop.
 
 Only when `AGENTS.md` turns `standards-enforcer` on: run it once on the whole diff.
 
-Only when `AGENTS.md` turns `comment-sicko` on: run the `no-comments` skill once on the whole diff,
-after `standards-enforcer`.
+## 4. Ship
 
-## 4. Final gates
-
-Once, in order, after the last edit. Use the gate matrix in the project's testing reference for
-every surface the diff touches, including the full test suite of every touched module. A gate
-that needs the served checkout asks first before switching it, and a gate that writes shared
-state is announced before it runs. Write one line per gate to `evidence/gates.md`.
-
-## 5. Review
-
-Run `diff-reviewer` on the diff from the merge base with the target branch. For each Critical or
-High finding, add a fix task (`ready-for-agent`, `Blocked by: None`) and go back to step 2.
-Any fix makes earlier evidence stale: run step 4 again before committing.
-
-## 6. Commit
-
-- Stage specific paths only, never `git add -A`, never `.scratch/`.
-- Message and published-text checks follow `AGENTS.md` (commit format, `publishing.md`).
-- Show the user the commit, the gate lines and the review result.
-
-## 7. Push and merge request
-
-Only after the user confirms, with the command in `AGENTS.md`. Stop there: a human deploys.
-After the merge, delete `spec.md`, `critique.md` and `issues/`, keep `evidence/`.
+When every task is `done`, run the `ship-mr` skill on the branch: proof, blast radius, review loop,
+comments gate, final gates, commit, push and merge requests, stop. A review fix it needs is a new
+task (`ready-for-agent`, `Blocked by: None`) run through step 2, then `ship-mr` resumes from
+`handoff.md`. After the merge, delete `spec.md`, `critique.md` and `issues/`, keep `evidence/`.
