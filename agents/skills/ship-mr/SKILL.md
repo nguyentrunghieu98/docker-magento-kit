@@ -52,7 +52,9 @@ In `.scratch/<feature>/` (quick lane: `.scratch/<branch slug>/`), never committe
    - proof covers every change in the diff;
    - every required gate passed after the last edit;
    - the review model approved the current diff, no blocker or should open;
-   - the branch holds only its own commits against every merge request target (`git log`);
+   - the branch holds only its own commits against its base, and against every other merge request
+     target only its own commits plus commits already on its base (`git log`, commands in
+     `AGENTS.md`);
    - the commit, the merge request body and their links pass the project's published-text rules.
    One fails and you cannot fix it yourself: ask.
 6. **Ship.** Commit with the project format. Build the merge request body from the project
