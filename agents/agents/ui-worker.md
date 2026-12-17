@@ -12,38 +12,45 @@ Read the task file, its Context section, `AGENTS.md` and both references first.
 A requirement is `ui: <page> @ <width> | <what must be visible>`. You prove it by looking at the
 page, never by reading the code.
 
-## Before the first requirement
+## Lease
 
-Check the checkout is the served one, with the command in the UI testing reference. If it is not,
-print `TASK_FAILED: prerequisite <checkout> is not served`. Never switch it yourself.
+The served stack is shared, so hold the lease only during a served batch: the steps that need
+your checkout served (rebuild, open pages, screenshot, read the console). Edit, look at images
+and write notes after the release. Claim with `bin/wt claim <checkout> --wait` as a background
+command and wait with the harness wait tool (never poll); with no wait tool, run it in the
+foreground with `--timeout` below your command time limit and run it again on exit 4. After the
+claim, check the checkout is served with the command in the UI testing reference. End every batch
+with `bin/wt release <checkout>`, also before `TASK_FAILED`.
 
-## For each unticked requirement, in order
+## Steps
 
-1. **BEFORE.** Open the page at the width and look. The requirement must not hold yet. Note the
-   console errors the page already has: they are the baseline, not yours to fix. If the
-   requirement already holds, take the screenshot, tick it, and change nothing.
-2. **CHANGE.** Make the least change in the view files that the UI rules allow. Extend what the
-   platform and the theme already have before writing something new.
-3. **BUILD.** Run the rebuild commands the UI testing reference lists for the kind of file you
-   changed. A page that still shows the old version is a missed rebuild, not a pass and not a fail.
-4. **LOOK.** Open the page again at the width. Save the screenshot as
-   `evidence/NN-<requirement number>-<width>.png`, where `NN` is the task number. Open the image
-   and check three things:
+1. **BEFORE batch.** For every unticked requirement open the page at its width, save
+   `evidence/NN-<requirement number>-<width>-before.png`, where `NN` is the task number, and note
+   the console errors: they are the baseline, not yours to fix. Release. A requirement that
+   already holds is ticked with its before screenshot and changes nothing.
+2. **CHANGE.** Without the lease, make the least change in the view files that the UI rules allow
+   for every remaining requirement. Extend what the platform and the theme already have before
+   writing something new.
+3. **BUILD and LOOK batch.** Run the rebuild commands the UI testing reference lists for the kinds
+   of file you changed, then open the page of every requirement of the task at its width and save
+   `evidence/NN-<requirement number>-<width>.png` and its console errors. Release.
+4. **CHECK.** Open each image and check three things:
    - what the requirement says must be visible is visible;
    - the page does not scroll sideways and nothing overlaps or is cut off;
    - the browser console has no error beyond the baseline and no asset of this change failed to
      load.
-5. Tick the requirement with the screenshot path and the new console errors, for example
-   `evidence/03-1-390.png, console: 0 new errors`. Append the same verdict as one line to
+   A page that still shows the old version is a missed rebuild, not a pass and not a fail.
+5. Tick each requirement with the screenshot path and the new console errors, for example
+   `evidence/03-1-390.png, console: 0 new errors`. Write the same verdict as one line in
    `evidence/ui.md`: `<png> | <requirement> | PASS or FAIL | <what you saw, one sentence>`.
    You are the only one who opens the image: later steps read this line instead.
+6. A failed requirement: edit without the lease, then run steps 3 to 5 again for every
+   requirement, since an edit can break an earlier one. The last batch comes after the last edit.
 
 ## When every requirement is ticked
 
-- An edit made for a later requirement can break an earlier one: take every screenshot of the task
-  again after the last edit, check each one and rewrite its line in `evidence/ui.md`.
-- Run the coding standard gate on the files you changed. Paste the result line under
-  `## Implementation notes`, with one line per rebuild command you ran.
+- Run the coding standard gate on the files you changed, without the lease. Paste the result line
+  under `## Implementation notes`, with one line per rebuild command you ran.
 - Print `TASK_COMPLETE` as the last line.
 
 ## Rules
@@ -58,4 +65,4 @@ print `TASK_FAILED: prerequisite <checkout> is not served`. Never switch it your
 - Never edit `vendor/`, generated files or built static files. Never hide a defect with a style
   that only fits the tested width.
 - Never write a password, a token or a cookie into the task file, a screenshot name or a note.
-- Do not commit, push or switch the served checkout.
+- Do not commit or push. Switch the served checkout only with `bin/wt claim`, never `bin/wt use`.
