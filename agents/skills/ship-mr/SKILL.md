@@ -45,8 +45,9 @@ In `.scratch/<feature>/` (quick lane: `.scratch/<branch slug>/`), never committe
 4. **Clean and gate.** Run the comments gate when `AGENTS.md` turns it on, then every gate of the
    project testing reference for the touched surfaces, once, on the final revision. Gates that need
    the served stack run under a lease: `bin/wt claim <name> --wait` as a background command, wait
-   for it with the harness wait tool (never poll), run the served gates, check `bin/wt status`
-   before each batch, then `bin/wt release <name>`. One line per gate in `evidence/gates.md`.
+   for it with the harness wait tool (never poll), check `bin/wt status`, run the served gates in
+   one batch saving each output to a file, then `bin/wt release <name>`. Read the outputs after
+   the release and write one line per gate in `evidence/gates.md`.
    Any edit after this step makes the gates stale: rerun them.
 5. **Ready gate.** All true on the final revision:
    - proof covers every change in the diff;

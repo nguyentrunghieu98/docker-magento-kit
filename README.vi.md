@@ -177,7 +177,9 @@ bin/wt lease                         # người giữ, tuổi lease, đã hết 
 Lease không được gia hạn trong 45 phút (`WT_LEASE_TTL`) là hết hạn, lần claim sau sẽ lấy lại.
 Khi lease đang được giữ, `bin/wt use` sang checkout khác bị từ chối nếu không có `--force`. Chạy lệnh
 claim chờ dưới dạng lệnh nền để harness đánh thức khi xong; không polling. Unit test
-(`bin/test/unit --wt`, `bin/wt run`) không cần lease.
+(`bin/test/unit --wt`, `bin/wt run`) không cần lease. Chỉ giữ lease trong lúc chạy các lệnh cần
+stack: chuẩn bị xong trước, claim, chạy liền một lượt và lưu output ra file, release, rồi mới đọc
+output. Cần sửa thì sửa code, rồi claim lại.
 
 `bin/wt` là cách duy nhất tạo và chuyển checkout. Không sửa tay `.active-src`, không dùng
 `git worktree add` cho việc này. Database dùng chung, nên một thay đổi schema hay một lần

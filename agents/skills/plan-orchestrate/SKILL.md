@@ -44,9 +44,10 @@ Repeat until no task is ready and none is in progress:
   otherwise read `.agents/agents/<role>.md`, drop the frontmatter, and pass the body plus the task
   details to the subagent tool.
 - A task with `ui:` requirements goes to `ui-worker` instead, and runs alone: wait until no task
-  is in progress. Take the served stack first: `bin/wt claim <name> --wait` as a background
-  command, wait for its exit with the harness wait tool, then start the worker. Release with
-  `bin/wt release <name>` when the task ends, done or failed. Never ask before switching.
+  is in progress. Do not claim the served stack for it: the worker claims it only around its
+  served batches and releases it after each. When the task ends, done or failed, run
+  `bin/wt lease`; if the checkout still holds it, `bin/wt release <name>`. Never ask before
+  switching.
 - Give each worker everything it needs, it does not see this conversation: the Docker root, the
   checkout name and path, the task file path, the test-runner output, and the full text of the
   project references the task needs. A `ui-worker` also gets the plan's `evidence/` path, the UI

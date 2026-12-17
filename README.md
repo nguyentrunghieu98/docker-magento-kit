@@ -179,7 +179,9 @@ bin/wt lease                         # holder, age, stale or not, the queue
 A lease nobody renews for 45 minutes (`WT_LEASE_TTL`) is stale and the next claim takes it over.
 While a lease is held, `bin/wt use` of another checkout is refused unless `--force`. Run the
 waiting claim as a background command and let the harness wake you when it exits; never poll.
-Unit tests (`bin/test/unit --wt`, `bin/wt run`) need no lease.
+Unit tests (`bin/test/unit --wt`, `bin/wt run`) need no lease. Hold the lease only while the
+served commands run: prepare first, claim, run them in one batch saving their output, release,
+then read the output. A fix means edit, then claim again.
 
 `bin/wt` is the only way to create and switch checkouts. Never edit `.active-src`, never run
 `git worktree add` for this. One database is shared, so a schema change or a `composer install`
