@@ -31,7 +31,9 @@ In `.scratch/<feature>/` (quick lane: `.scratch/<branch slug>/`), never committe
 
 0. **Pickup.** If `handoff.md` exists, read it and the last rows of `decisions.tsv`, nothing else,
    and resume at its next action. The trail is authoritative: do not redo finished steps. Check
-   only the claim you build on next, on the real artifact.
+   only the claim you build on next, on the real artifact. If every merge request `handoff.md`
+   links is merged, the work is over: delete `spec.md`, `critique.md` and `issues/`, keep
+   `evidence/`, report and stop.
 1. **Proof.** Every change in the diff has evidence you observed in this session: reproduce the
    failure, apply the change, watch the same reproduction pass; run the tests the project testing
    reference names. When a check fails, suspect the observation first (stale cache or build, the
@@ -41,7 +43,8 @@ In `.scratch/<feature>/` (quick lane: `.scratch/<branch slug>/`), never committe
    `blast-radius` skill on the diff. A risk it proves real is a finding for step 3.
 3. **Review loop.** `references/review-loop.md`. The review model is the one `AGENTS.md` names
    for review. If it is unavailable, errors or times out, stop: write `handoff.md`, report, do not
-   review with another model.
+   review with another model. On a plan run by `plan-orchestrate`, a fix the review needs is a
+   task there, not an edit here: see the review loop.
 4. **Clean and gate.** Run the comments gate when `AGENTS.md` turns it on, then every gate of the
    project testing reference for the touched surfaces, once, on the final revision. Gates that need
    the served stack run under a lease: `bin/wt claim <name> --wait` as a background command, wait
@@ -63,7 +66,7 @@ In `.scratch/<feature>/` (quick lane: `.scratch/<branch slug>/`), never committe
    decision and reason, with no word about who made them. Push and open every merge request with
    the commands in `AGENTS.md`, then run its post-open checks.
 7. **Stop.** Write the merge request links into `handoff.md`, report, end the session. A later
-   review comment starts a new session from `handoff.md`.
+   review comment, or the cleanup after the merge (step 0), starts a new session from `handoff.md`.
 
 ## When to ask
 

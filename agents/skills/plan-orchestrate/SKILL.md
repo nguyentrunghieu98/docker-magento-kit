@@ -82,4 +82,5 @@ Only when `AGENTS.md` turns `standards-enforcer` on: run it once on the whole di
 When every task is `done`, run the `ship-mr` skill on the branch: proof, blast radius, review loop,
 comments gate, final gates, commit, push and merge requests, stop. A review fix it needs is a new
 task (`ready-for-agent`, `Blocked by: None`) run through step 2, then `ship-mr` resumes from
-`handoff.md`. After the merge, delete `spec.md`, `critique.md` and `issues/`, keep `evidence/`.
+`handoff.md` at the next review round. The session stops at open merge requests; the cleanup after
+the merge is `ship-mr` step 0 in a later session.

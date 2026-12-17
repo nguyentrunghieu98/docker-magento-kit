@@ -28,7 +28,10 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion>
 
 ## Answering
 
-Check each finding and its severity yourself. Agree: smallest fix, with proof. Disagree: say why
+Check each finding and its severity yourself. Agree: smallest fix, with proof. On a plan run by
+`plan-orchestrate`, do not edit: write the fix as a new task (`ready-for-agent`,
+`Blocked by: None`), record the next round in `handoff.md`, and hand back to its task loop; the
+next round starts once that task is `done`. Disagree: say why
 with `file:line`, a test or output. Nit or out of scope: decline in one line, list as follow-up.
 If review grew the diff, cut first. Never agree just to end the loop. Ledger in
 `evidence/review.md`: id, severity, outcome, evidence.
