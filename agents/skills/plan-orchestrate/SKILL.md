@@ -21,6 +21,10 @@ Runs a plan that `plan-create` produced and the user approved. The task format i
 - Wait for a background worker with its completion notice or the harness wait tool. Never poll
   with `sleep`, `until` loops or repeated status calls. Look up the harness model list once per
   session.
+- When the harness has a user-typed `/goal` command, show the user once at the start, ready to
+  paste: `/goal Stop when ship-mr prints both merge request URLs or plan-orchestrate prints
+  TASKS_BLOCKED`. A skill cannot start `/goal` itself. The condition names both ends so a blocked
+  run ends the goal instead of demanding progress that cannot happen.
 
 ## 1. Check
 
@@ -39,8 +43,10 @@ and its `Files` do not overlap a task in progress. The approved plan is the appr
 Repeat until no task is ready and none is in progress:
 
 - Set each ready task to `in-progress` and start one `tdd-worker` per task. Run them in parallel
-  when the harness has background agents, otherwise one after another. A `Serial: yes` task runs
-  alone. Start a role by its agent type when the harness has one (Claude Code, `.claude/agents`),
+  when the harness has background agents, otherwise one after another. Schedule on each report,
+  not in rounds: when a worker reports, update its task, then start every task that just became
+  ready while the other workers keep running. A task retried after `TASK_FAILED` is ready again
+  at once. A `Serial: yes` task runs alone. Start a role by its agent type when the harness has one (Claude Code, `.claude/agents`),
   otherwise read `.agents/agents/<role>.md`, drop the frontmatter, and pass the body plus the task
   details to the subagent tool.
 - A task with `ui:` requirements goes to `ui-worker` instead, and runs alone: wait until no task
