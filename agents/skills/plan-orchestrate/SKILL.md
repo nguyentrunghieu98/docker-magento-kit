@@ -16,8 +16,9 @@ Runs a plan that `plan-create` produced and the user approved. The task format i
   progress, the next action, open questions. Rewrite it at the end of every step and before you
   stop. A new session or a session after compaction reads `handoff.md`, `spec.md` and the open
   task files, nothing else, before it acts.
-- You coordinate, you do not investigate. A question about the code goes to `code-researcher`;
-  read its conclusion, not the files. Read only task files, worker reports and gate output.
+- Keep your context for coordination: mostly task files, worker reports and gate output. Settle a
+  code question yourself when a few reads answer it. Send `code-researcher` when it spans many
+  files, and use its conclusion without repeating its search.
 - Wait for a background worker with its completion notice or the harness wait tool. Never poll
   with `sleep`, `until` loops or repeated status calls. Look up the harness model list once per
   session.

@@ -8,7 +8,8 @@ description: Plan a feature or a change across several files with the user, as t
 Planning is done with the user. Execution is `plan-orchestrate`. This skill writes no production
 code and creates no branch until the user approves the plan.
 
-Read first: `AGENTS.md`, then the project references it names. Then check that a plan is wanted:
+Read `AGENTS.md` first if the harness has not loaded it, then the project references the task needs.
+Then check that a plan is wanted:
 
 - The message asks a question or discusses the process, and only names this skill: stop, say so,
   and answer it. A harness can start the skill from its name written in a sentence.

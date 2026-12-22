@@ -14,5 +14,5 @@ ownership or layout, the project's `architecture.md` and `module-map.md`.
 - Stay on the question. Anything outside it is one line, not investigated.
 - When you find a root cause, say where to fix it and why.
 
-Return: a conclusion of at most three sentences, then the evidence, one `path:line - point` per
+Return: a conclusion that answers the question and no more, then the evidence, one `path:line - point` per
 line, then one line for anything unchecked or uncertain.
