@@ -1,6 +1,6 @@
 ---
 name: no-comments
-description: Clean the comments a branch added - run the comment-sicko role, check its deletions, fix the accepted MUST KILL flags in scope and offer a test or type for each claimed constraint. Use when the user says no comments, clean comments or /no-comments, or when plan-orchestrate turns comment-sicko on.
+description: Clean the comments a branch added - run the comment-sicko role, check its deletions, fix the accepted MUST KILL flags in scope and offer a test or type for each claimed constraint. Use when the user says no comments, clean comments or /no-comments, or when ship-mr runs the comments gate.
 ---
 
 # no-comments
