@@ -51,11 +51,13 @@ In `.scratch/<feature>/` (quick lane: `.scratch/<branch slug>/`), never committe
    for it with the harness wait tool (never poll), check `bin/wt status`, run the served gates in
    one batch saving each output to a file, then `bin/wt release <name>`. Read the outputs after
    the release and write one line per gate in `evidence/gates.md`.
-   Any edit after this step makes the gates stale: rerun them.
+   An edit after this step makes stale every gate it can affect: rerun those, not the rest. When
+   unsure, or on a surface `AGENTS.md` marks as risky, rerun the gate.
 5. **Ready gate.** All true on the final revision:
    - proof covers every change in the diff;
-   - every required gate passed after the last edit;
-   - the review model approved the current diff, no blocker or should open;
+   - every required gate passed after the last edit that can affect it;
+   - the review model reviewed the current diff, and no blocker or should is open: each is fixed or
+     refuted with evidence (`references/review-loop.md`);
    - the branch holds only its own commits against its base, and against every other merge request
      target only its own commits plus commits already on its base (`git log`, commands in
      `AGENTS.md`);
@@ -63,7 +65,8 @@ In `.scratch/<feature>/` (quick lane: `.scratch/<branch slug>/`), never committe
    One fails and you cannot fix it yourself: ask.
 6. **Ship.** Commit with the project format. Build the merge request body from the project
    template; its decisions section lists the main rows of `decisions.tsv` as
-   decision and reason, with no word about who made them. Push and open every merge request with
+   decision and reason, with no word about who made them, and every refuted blocker or should as
+   the concern and the evidence against it. Push and open every merge request with
    the commands in `AGENTS.md`, then run its post-open checks.
 7. **Stop.** Write the merge request links into `handoff.md`, report, end the session. A later
    review comment, or the cleanup after the merge (step 0), starts a new session from `handoff.md`.
@@ -75,7 +78,7 @@ only when:
 
 - you cannot prove a change;
 - the ready gate fails and you cannot fix it;
-- a review finding stays disputed after two replies;
+- a disputed blocker or should has no evidence that settles it;
 - the next step is outside the grant;
 - the goal is ambiguous in a way that changes the result, or the change grew a heavy trigger the
   lane rules send back to the user;

@@ -60,7 +60,9 @@ with `bin/wt release <checkout>`, also before `TASK_FAILED`.
 - Every command comes from the project's UI testing reference and runs from the Docker root.
 - No browser tool, no login, or a page that does not answer: print
   `TASK_FAILED: prerequisite <message>`.
-- After 3 attempts at the same requirement, print `TASK_FAILED: <requirement> <what you see>`.
+- No attempt limit: keep working until every requirement passes. When two fixes on one premise fail
+  the same check, test that premise directly before the next fix. Stop only for a prerequisite
+  error or a file outside `Files:`.
 - Never tick a requirement without a screenshot taken after the last edit.
 - Never edit `vendor/`, generated files or built static files. Never hide a defect with a style
   that only fits the tested width.
