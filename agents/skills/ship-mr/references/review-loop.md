@@ -8,7 +8,8 @@ Wait for its notice; never poll. A timeout, an error or no reply is not approval
 
 3 rounds. 5 when the diff touches a surface `AGENTS.md` marks as stateful or risky (stock, orders,
 payments, sync to another system, concurrency) and a blocker or should is still open with evidence.
-Stop early when a round returns only nits. Budget end is not approval: report both sides.
+Stop early when a round returns only nits. Budget end is not approval: a blocker or should still open
+without refuting evidence goes to the user.
 
 ## Round 1 brief
 
@@ -32,18 +33,21 @@ Check each finding and its severity yourself. Agree: smallest fix, with proof. O
 `plan-orchestrate`, do not edit: write the fix as a new task (`ready-for-agent`,
 `Blocked by: None`), record the next round in `handoff.md`, and hand back to its task loop; the
 next round starts once that task is `done`. Disagree: say why
-with `file:line`, a test or output. Nit or out of scope: decline in one line, list as follow-up.
+with `file:line`, a test or output. That evidence refutes the finding: log a row in
+`decisions.tsv` and go on, even if the reviewer keeps the claim. An opinion is not evidence. Nit or out of scope: decline in one line, list as follow-up.
 If review grew the diff, cut first. Never agree just to end the loop. Ledger in
 `evidence/review.md`: id, severity, outcome, evidence.
 
 ## Later rounds
 
-Only while budget remains and a blocker or should is open, or behavior changed after the last
+Only while budget remains and a blocker or should is open (a refuted one is not), or behavior changed after the last
 approval. Send the round 1 brief, the ledger, and the change since the last round; ask for open ids
 and changed code only.
 
 ## Done
 
-Approved: `VERDICT: APPROVE` on the current diff, nothing blocker or should open. Stuck: a finding
-disputed after two replies, or budget end: ask the user with both sides in 2-3 lines each.
+Done: the current diff was reviewed, and the verdict is `APPROVE` or every blocker or should left is
+refuted with evidence in the ledger and `decisions.tsv`. Stuck: a blocker or should neither fixed nor
+refuted at budget end, or evidence that does not settle it: ask the user with both sides in 2-3
+lines each.
 Published text never names the review model or tool.
