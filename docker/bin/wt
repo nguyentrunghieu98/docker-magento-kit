@@ -170,7 +170,7 @@ alias_for() {
 is_owned_worktree() {
   local path="$1"
   [[ "$path" == "$MAIN_DIR" ]] && return 0
-  worktree_paths | grep -Fqx "$path"
+  worktree_paths | grep -Fx -- "$path" >/dev/null
 }
 
 verify_checkout() {
@@ -665,7 +665,7 @@ adopt_cmd() {
   local target branch dir dest
   target="$(realpath "$1")"
   [[ "$target" != "$MAIN_DIR" ]] || die 'Cannot adopt the main checkout in src/'
-  worktree_paths | grep -Fqx "$target" \
+  worktree_paths | grep -Fx -- "$target" >/dev/null \
     || die "Not a worktree of the Magento repo in src/: $target. Only worktrees created with git worktree from src/ can be adopted"
   [[ "$(active_path)" != "$target" ]] \
     || die 'This worktree is active, run bin/wt use main first then adopt it again'
