@@ -33,6 +33,8 @@ A `manual:` or `gate:` requirement: do what it says if you can, otherwise leave 
   `TASK_FAILED: needs <file> outside Files`.
 - Every command runs from the Docker root with the commands in the project's testing reference.
 - A test run that exits 2 is a prerequisite error: print `TASK_FAILED: prerequisite <message>`.
-- After 3 attempts at the same requirement without GREEN, print `TASK_FAILED: <requirement> <what fails>`.
+- No attempt limit: keep working until every requirement is GREEN. When two fixes on one premise fail
+  the same test, test that premise directly before the next fix. Stop only for a prerequisite error
+  or a file outside `Files:`.
 - Never edit `vendor/`, generated files or another task's tests. Never delete or skip a test to pass.
 - Do not commit, push or switch the served checkout.
