@@ -174,6 +174,9 @@ bin/wt release feat-x                # trao stack cho người chờ kế tiếp
 bin/wt lease                         # người giữ, tuổi lease, đã hết hạn chưa, hàng chờ
 ```
 
+Mỗi lease kết thúc và mỗi lần bỏ hàng chờ ghi một dòng vào `.serve-log` ở Docker root: thời điểm,
+checkout, số giây chờ, số giây giữ, kết quả. Đọc file này trước khi kết luận một stack là không đủ.
+
 Lease không được gia hạn trong 45 phút (`WT_LEASE_TTL`) là hết hạn, lần claim sau sẽ lấy lại.
 Khi lease đang được giữ, `bin/wt use` sang checkout khác bị từ chối nếu không có `--force`. Chạy lệnh
 claim chờ dưới dạng lệnh nền để harness đánh thức khi xong; không polling. Unit test

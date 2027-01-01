@@ -176,6 +176,9 @@ bin/wt release feat-x                # hand the stack to the next waiter, or swi
 bin/wt lease                         # holder, age, stale or not, the queue
 ```
 
+Every finished lease and abandoned wait adds a line to `.serve-log` in the Docker root: time,
+checkout, seconds waited, seconds held, result. Read it before deciding that one stack is too few.
+
 A lease nobody renews for 45 minutes (`WT_LEASE_TTL`) is stale and the next claim takes it over.
 While a lease is held, `bin/wt use` of another checkout is refused unless `--force`. Run the
 waiting claim as a background command and let the harness wake you when it exits; never poll.

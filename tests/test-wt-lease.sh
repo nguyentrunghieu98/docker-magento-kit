@@ -245,6 +245,52 @@ test_use_without_lease_unchanged() {
   assert_equals feature-two "$(active)" 'use switched'
 }
 
+# One column of the last log line for a name: 2=name 3=waited 4=held 5=result.
+log_of() { awk -F'\t' -v n="$1" -v c="$2" '$2 == n { v = $c } END { print v }' "$ROOT/.serve-log" 2> /dev/null; }
+
+test_release_logs_wait_and_hold() {
+  new_root
+  wt claim feature-one
+  sed -i "s/^since=.*/since=$(( $(date +%s) - 90 ))/" "$ROOT/.serve-lease"
+  ( cd "$ROOT" && bin/wt claim feature-two --wait > "$SANDBOX/w2.out" 2>&1 ) &
+  local bg=$!
+  wait_for_file_containing "$SANDBOX/w2.out" 'position 1' || true
+  sleep 1
+  wt release feature-one
+  wait "$bg" || true
+  wt claim feature-two
+  wt release feature-two
+  assert_equals 0 "$(log_of feature-one 3)" 'a claim of a free lease logs no wait'
+  local held waited
+  held="$(log_of feature-one 4)"
+  if [[ "${held:-0}" -ge 90 && "$held" -lt 120 ]]; then pass_ 'the hold time is logged in seconds'; else fail_ 'the hold time is logged in seconds' "held=$held"; fi
+  assert_equals released "$(log_of feature-one 5)" 'a normal release is logged as released'
+  waited="$(log_of feature-two 3)"
+  if [[ "${waited:-0}" -ge 1 && "$waited" -lt 30 ]]; then pass_ 'the queue time is logged and survives a renew'; else fail_ 'the queue time is logged and survives a renew' "waited=$waited"; fi
+  assert_equals 3 "$(wc -l < "$ROOT/.serve-log" | tr -d ' ')" 'the log has a header and one line per release'
+}
+
+test_log_names_abandoned_stale_and_forced() {
+  new_root
+  wt claim feature-one
+  wt claim feature-two
+  assert_absent "$ROOT/.serve-log" 'a busy claim that does not wait is not logged'
+  wt claim feature-two --wait --timeout 1
+  assert_equals timeout "$(log_of feature-two 5)" 'a timed-out wait is logged'
+  ( cd "$ROOT" && exec bin/wt claim feature-three --wait > "$SANDBOX/w3.out" 2>&1 ) &
+  local bg=$!
+  wait_for_file_containing "$SANDBOX/w3.out" 'position 1' || true
+  kill "$bg"
+  wait "$bg" || true
+  assert_equals cancelled "$(log_of feature-three 5)" 'a wait that is killed is logged'
+  sed -i 's/^since=.*/since=400/; s/^renewed=.*/renewed=1000/' "$ROOT/.serve-lease"
+  wt claim feature-two
+  assert_equals stale "$(log_of feature-one 5)" 'a lease taken over is logged for its old holder'
+  assert_equals 600 "$(log_of feature-one 4)" 'a stale lease counts up to its last renew'
+  wt release feature-three --force
+  assert_equals forced "$(log_of feature-two 5)" 'a forced release is logged for the holder'
+}
+
 test_lease_and_status_lines() {
   new_root
   wt lease
