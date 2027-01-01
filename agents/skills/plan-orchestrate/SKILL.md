@@ -47,9 +47,9 @@ Repeat until no task is ready and none is in progress:
   when the harness has background agents, otherwise one after another. Schedule on each report,
   not in rounds: when a worker reports, update its task, then start every task that just became
   ready while the other workers keep running. A task retried after `TASK_FAILED` is ready again
-  at once. A `Serial: yes` task runs alone. Start a role by its agent type when the harness has one (Claude Code, `.claude/agents`),
-  otherwise read `.agents/agents/<role>.md`, drop the frontmatter, and pass the body plus the task
-  details to the subagent tool.
+  at once. A `Serial: yes` task runs alone. Start a role the way `AGENTS.md` says. When it says
+  nothing, use the harness's agent type, or read `.agents/agents/<role>.md`, drop the frontmatter,
+  and pass the body plus the task details to the subagent tool.
 - A task with `ui:` requirements goes to `ui-worker` instead, and runs alone: wait until no task
   is in progress. Do not claim the served stack for it: the worker claims it only around its
   served batches and releases it after each. When the task ends, done or failed, run
@@ -80,8 +80,8 @@ Only when `AGENTS.md` turns `standards-enforcer` on: run it once on the whole di
 
 ## 4. Ship
 
-When every task is `done`, run the `ship-mr` skill on the branch: proof, blast radius, review loop,
-comments gate, final gates, commit, push and merge requests, stop. A review fix it needs is a new
+When every task is `done`, run the `ship-mr` skill on the branch: proof, blast radius, comments gate,
+review loop, final gates, commit, push and merge requests, stop. A review fix it needs is a new
 task (`ready-for-agent`, `Blocked by: None`) run through step 2, then `ship-mr` resumes from
 `handoff.md` at the next review round. The session stops at open merge requests; the cleanup after
 the merge is `ship-mr` step 0 in a later session.

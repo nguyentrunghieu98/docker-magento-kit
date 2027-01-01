@@ -32,9 +32,11 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion>
 Check each finding and its severity yourself. Agree: smallest fix, with proof. On a plan run by
 `plan-orchestrate`, do not edit: write the fix as a new task (`ready-for-agent`,
 `Blocked by: None`), record the next round in `handoff.md`, and hand back to its task loop; the
-next round starts once that task is `done`. Disagree: say why
-with `file:line`, a test or output. That evidence refutes the finding: log a row in
-`decisions.tsv` and go on, even if the reviewer keeps the claim. An opinion is not evidence. Nit or out of scope: decline in one line, list as follow-up.
+next round starts once that task is `done`. Disagree: say why with `file:line`, a test or output. A
+run refutes a finding only when it ran the way production does (same store or area, user, entry
+point and data shape). That evidence refutes the finding: log a row in `decisions.tsv` and go on,
+even if the reviewer keeps the claim. An opinion is not evidence. Nit or out of scope: decline in
+one line, list as follow-up.
 If review grew the diff, cut first. Never agree just to end the loop. Ledger in
 `evidence/review.md`: id, severity, outcome, evidence.
 
