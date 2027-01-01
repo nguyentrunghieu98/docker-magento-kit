@@ -72,7 +72,7 @@ Two to four sentences: what and why.
   time.
 - `Serial: yes`: the task touches a schema, a data patch, module enabling, a queue or another
   shared resource. It runs alone, and only after the user approves it.
-- `Retry`: failed attempts so far. At 3 the task becomes `blocked`.
+- `Retry`: failed attempts so far, for the log. There is no cap.
 - Requirements: 3 to 7 test names per task. Each one is the exact name of the test method that
   proves it, so the project's test runner can select it by name and grep can find it. A requirement
   that cannot be a unit test says so, `- [ ] manual: <step and expected result>` or

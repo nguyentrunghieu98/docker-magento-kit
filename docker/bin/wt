@@ -819,17 +819,21 @@ doctor_cmd() {
 
 # --------------------------------------------------------------------------
 # Serve lease: one agent at a time owns the stack. State lives in the Docker root:
-#   .serve-lease  key=value lines: holder, since, renewed, prev (empty holder = hand-over to a waiter)
+#   .serve-lease  key=value lines: holder, since, renewed, prev, waited (empty holder = hand-over to a waiter)
 #   .serve-queue  FIFO wait queue, one "<name> <pid>" line per waiter
 #   .serve-lock   flock guard around every read-modify-write
+#   .serve-log    one tab-separated line per finished lease or abandoned wait, to measure the queue
 # --------------------------------------------------------------------------
 SERVE_LEASE="$PROJECT_ROOT/.serve-lease"
 SERVE_QUEUE="$PROJECT_ROOT/.serve-queue"
 SERVE_LOCK="$PROJECT_ROOT/.serve-lock"
+SERVE_LOG="$PROJECT_ROOT/.serve-log"
 LEASE_TTL_DEFAULT="${WT_LEASE_TTL:-2700}"
 CLAIM_QUEUED=0
 CLAIM_ROLLBACK=0
 CLAIM_NAME=''
+CLAIM_STARTED=0
+CLAIM_ABANDONED=cancelled
 
 lock_serve() {
   need_command flock
@@ -845,9 +849,19 @@ lease_field() {
 }
 
 write_lease() {
-  local holder="$1" since="$2" renewed="$3" prev="$4" tmp="$SERVE_LEASE.tmp.$$"
-  printf 'holder=%s\nsince=%s\nrenewed=%s\nprev=%s\n' "$holder" "$since" "$renewed" "$prev" > "$tmp"
+  local holder="$1" since="$2" renewed="$3" prev="$4" waited="${5:-0}" tmp="$SERVE_LEASE.tmp.$$"
+  printf 'holder=%s\nsince=%s\nrenewed=%s\nprev=%s\nwaited=%s\n' \
+    "$holder" "$since" "$renewed" "$prev" "$waited" > "$tmp"
   mv -f "$tmp" "$SERVE_LEASE"
+}
+
+# log_serve <name> <waited s> <held s> <released|forced|stale|timeout|cancelled>, with the lock
+# held. Never fails the command.
+log_serve() {
+  {
+    [[ -s "$SERVE_LOG" ]] || printf '#time\tname\twaited_s\theld_s\tresult\n' >> "$SERVE_LOG"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$(iso_time "$(date +%s)")" "$1" "$2" "$3" "$4" >> "$SERVE_LOG"
+  } 2>/dev/null || warn "Cannot write $SERVE_LOG"
 }
 
 iso_time() { date -d "@$1" '+%Y-%m-%dT%H:%M:%S%z'; }
@@ -885,7 +899,10 @@ claim_cleanup() {
   if [[ "$CLAIM_QUEUED" -eq 1 || "$CLAIM_ROLLBACK" -eq 1 ]]; then
     (
       exec 9>"$SERVE_LOCK" && flock -w 10 9 || exit 0
-      [[ "$CLAIM_QUEUED" -eq 1 ]] && queue_remove_self
+      if [[ "$CLAIM_QUEUED" -eq 1 ]]; then
+        queue_remove_self
+        log_serve "$CLAIM_NAME" "$(( $(date +%s) - CLAIM_STARTED ))" 0 "$CLAIM_ABANDONED"
+      fi
       [[ "$CLAIM_ROLLBACK" -eq 1 ]] && rm -f "$SERVE_LEASE"
       exit 0
     )
@@ -895,7 +912,7 @@ claim_cleanup() {
 # One acquire attempt. Returns 0 when the lease is ours (ACQ_STALE_FROM set on a takeover,
 # ACQ_FRESH=1 when it was free), 1 when busy (ACQ_BLOCKER, ACQ_SINCE, ACQ_POS set).
 try_acquire() {
-  local me="$1" waiting="$2" ttl="$3" now h since renewed prev first
+  local me="$1" waiting="$2" ttl="$3" now h since renewed prev waited first
   lock_serve
   queue_prune
   now="$(date +%s)"
@@ -904,7 +921,7 @@ try_acquire() {
     CLAIM_QUEUED=1
   fi
   h="$(lease_field holder)"; since="$(lease_field since)"
-  renewed="$(lease_field renewed)"; prev="$(lease_field prev)"
+  renewed="$(lease_field renewed)"; prev="$(lease_field prev)"; waited="$(lease_field waited)"
   ACQ_BLOCKER=''; ACQ_STALE_FROM=''; ACQ_FRESH=0; ACQ_SINCE="$since"; ACQ_POS=0
 
   if [[ -n "$h" && "$h" != "$me" ]]; then
@@ -929,11 +946,13 @@ try_acquire() {
     since="$now"
     if [[ -z "$prev" || $(( now - ${renewed:-0} )) -gt "$ttl" ]]; then prev="$(active_name)"; fi
   elif [[ "$h" != "$me" ]]; then
+    log_serve "$h" "${waited:-0}" "$(( ${renewed:-0} - ${since:-${renewed:-0}} ))" stale
     since="$now"
   fi
+  [[ "$h" == "$me" ]] || waited=$(( now - CLAIM_STARTED ))
   [[ "$waiting" -eq 1 ]] && queue_remove_self
   CLAIM_QUEUED=0
-  write_lease "$me" "$since" "$now" "$prev"
+  write_lease "$me" "$since" "$now" "$prev" "$waited"
   unlock_serve
   return 0
 }
@@ -962,7 +981,8 @@ claim_cmd() {
   trap claim_cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  deadline=$(( $(date +%s) + timeout ))
+  CLAIM_STARTED="$(date +%s)"
+  deadline=$(( CLAIM_STARTED + timeout ))
 
   while true; do
     rc=0
@@ -981,6 +1001,7 @@ claim_cmd() {
       announced=1
     fi
     if (( $(date +%s) >= deadline )); then
+      CLAIM_ABANDONED=timeout
       printf 'TIMEOUT: waited %s s for the stack\n' "$timeout"
       exit 4
     fi
@@ -1008,7 +1029,7 @@ release_cmd() {
   [[ -n "$name" ]] || die 'Usage: bin/wt release <name> [--force]'
   need_command flock
   require_main_for_read
-  local target me h prev now waiters=0 restore=''
+  local target me h prev now since waited result=released waiters=0 restore=''
   target="$(resolve_target "$name")"
   me="$(alias_for "$target")"
   lock_serve
@@ -1023,9 +1044,14 @@ release_cmd() {
     unlock_serve
     die "Lease held by ${h:-nobody}, not $me (use --force to override)"
   fi
-  [[ "$h" == "$me" ]] || warn "forcing the release of the lease held by ${h:-nobody}"
+  if [[ "$h" != "$me" ]]; then
+    warn "forcing the release of the lease held by ${h:-nobody}"
+    result=forced
+  fi
   [[ -s "$SERVE_QUEUE" ]] && waiters="$(wc -l < "$SERVE_QUEUE")"
   now="$(date +%s)"
+  since="$(lease_field since)"; waited="$(lease_field waited)"
+  [[ -z "$h" ]] || log_serve "$h" "${waited:-0}" "$(( now - ${since:-$now} ))" "$result"
   if [[ "$waiters" -gt 0 ]]; then
     write_lease '' "$now" "$now" "$prev"
   else

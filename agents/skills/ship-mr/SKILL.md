@@ -41,16 +41,18 @@ In `.scratch/<feature>/` (quick lane: `.scratch/<branch slug>/`), never committe
    run twice. No way to prove a change: ask.
 2. **Blast radius.** Only when the diff touches a surface `AGENTS.md` lists as needing it: run the
    `blast-radius` skill on the diff. A risk it proves real is a finding for step 3.
-3. **Review loop.** `references/review-loop.md`. The review model is the one `AGENTS.md` names
-   for review. If it is unavailable, errors or times out, stop: write `handoff.md`, report, do not
-   review with another model. On a plan run by `plan-orchestrate`, a fix the review needs is a
-   task there, not an edit here: see the review loop.
-4. **Clean and gate.** Run the comments gate when `AGENTS.md` turns it on, then every gate of the
-   project testing reference for the touched surfaces, once, on the final revision. Gates that need
-   the served stack run under a lease: `bin/wt claim <name> --wait` as a background command, wait
-   for it with the harness wait tool (never poll), check `bin/wt status`, run the served gates in
-   one batch saving each output to a file, then `bin/wt release <name>`. Read the outputs after
-   the release and write one line per gate in `evidence/gates.md`.
+3. **Comments, then review loop.** First run the comments gate when `AGENTS.md` turns it on, so the
+   reviewer reads the code that ships. After a review fix, run it on the lines the fix added, before
+   the next round. Then `references/review-loop.md`. The review model is the one `AGENTS.md` names
+   for review. If it errors or times out on every account `AGENTS.md` lists, stop: write
+   `handoff.md`, report, do not review with another model. On a plan run by `plan-orchestrate`, a
+   fix the review needs is a task there, not an edit here: see the review loop.
+4. **Gate.** Run every other gate of the project testing reference for the touched surfaces, once,
+   on the final revision. Gates that need the served stack run under a lease: `bin/wt claim <name>
+   --wait` as a background command, wait for it with the harness wait tool (never poll), check
+   `bin/wt status`, run the served gates in one batch saving each output to a file, then
+   `bin/wt release <name>`. Read the outputs after the release and write one line per gate in
+   `evidence/gates.md`.
    An edit after this step makes stale every gate it can affect: rerun those, not the rest. When
    unsure, or on a surface `AGENTS.md` marks as risky, rerun the gate.
 5. **Ready gate.** All true on the final revision:
